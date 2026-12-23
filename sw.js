@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ivritcards-shell-v1';
+const CACHE_NAME = 'ivritcards-shell-v2';
 const APP_SHELL = [
   './',
   './index.html',

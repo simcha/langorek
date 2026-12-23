@@ -289,6 +289,23 @@ details[open] summary { margin-bottom: 10px; }
 }
 .media-frame.emoji { min-height: 130px; font-size: 5.5rem; line-height: 1; }
 .media-attribution { font-size: 0.68rem; color: var(--muted); margin-top: 4px; text-align: right; }
+.media-block { display: flex; flex-direction: column; gap: 6px; }
+.media-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.picture-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
+.picture-proposal {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: #fff;
+  text-align: left;
+}
+.picture-proposal:hover, .picture-proposal:focus-visible { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-soft); }
+.picture-proposal img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: var(--surface-2); }
+.picture-proposal-meta { display: block; padding: 6px 8px; color: var(--muted); font-size: 0.72rem; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picture-grid .panel.empty { grid-column: 1 / -1; }
 .media-attribution a { color: inherit; }
 
 .hotspot {
