@@ -412,6 +412,8 @@ details[open] summary { margin-bottom: 10px; }
 .modal-head h2 { margin: 0; }
 .media-list { display: flex; flex-direction: column; gap: 7px; margin: 8px 0; }
 .media-list-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 7px 9px; background: #fff; font-size: 0.85rem; }
+.install-steps { margin: 8px 0 10px; padding-left: 22px; }
+.install-steps li { margin: 6px 0; }
 
 .toast {
   position: fixed;

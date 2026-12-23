@@ -57,6 +57,7 @@ let picturePickerRun = 0;
 const $main = () => document.getElementById('main');
 const $modal = () => document.getElementById('word-modal');
 const $mediaModal = () => document.getElementById('media-modal');
+const $installModal = () => document.getElementById('install-modal');
 
 function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -1386,10 +1387,19 @@ async function deleteCustomWord(id) {
 function renderSettings(main) {
   const s = state.settings;
   const aiReady = isAiConfigured();
+  const effort = s.aiReasoningEffort || 'default';
+  const effortOptions = [
+    ['low', 'low — recommended, cheap'],
+    ['high', 'high'],
+    ['max', 'max'],
+    ['none', 'none — disable reasoning'],
+    ['default', 'default — omit, provider chooses'],
+  ];
+  const installed = isStandalone();
   main.innerHTML = `
     <div class="hero">
       <h1>Settings</h1>
-      <p>Connect a cheap OpenAI-compatible model for lesson planning and optional photo label suggestions. Everything else works offline on this device.</p>
+      <p>Connect a cheap OpenAI-compatible model for lesson planning and optional photo label suggestions. Default is DeepSeek V4.1 Flash 1214 on OpenRouter with low reasoning effort. Everything else works offline on this device.</p>
     </div>
     <section class="panel">
       <h2>AI lesson planner</h2>
@@ -1399,9 +1409,14 @@ function renderSettings(main) {
           <input name="aiBaseUrl" value="${esc(s.aiBaseUrl || '')}" placeholder="https://openrouter.ai/api/v1" autocomplete="off">
         </label>
         <label class="field">Model
-          <input name="aiModel" value="${esc(s.aiModel || '')}" placeholder="openai/gpt-4o-mini" autocomplete="off">
+          <input name="aiModel" value="${esc(s.aiModel || '')}" placeholder="deepseek/deepseek-v4.1-flash-1214" autocomplete="off">
         </label>
-        <label class="field">API key
+        <label class="field">Reasoning effort
+          <select name="aiReasoningEffort">
+            ${effortOptions.map(([value, label]) => `<option value="${value}" ${effort === value ? 'selected' : ''}>${label}</option>`).join('')}
+          </select>
+        </label>
+        <label class="field span-2">API key
           <input name="aiKey" type="password" value="${esc(s.aiKey || '')}" placeholder="sk-or-…" autocomplete="off">
         </label>
         <label class="checkbox-row span-2"><input type="checkbox" name="autoImages" ${s.autoImages ? 'checked' : ''}> Automatically fetch a small picture from Openverse when a word has no custom media (needs network)</label>
@@ -1410,7 +1425,7 @@ function renderSettings(main) {
           <span class="pill ${aiReady ? 'pill-known' : ''}">${aiReady ? 'AI planner ready' : 'Local planner only'}</span>
         </div>
       </form>
-      <p class="hint small" style="margin-top:10px">OpenRouter example: base URL <code>https://openrouter.ai/api/v1</code>, a cheap vision-capable model for Photo lab (optional). For a local server (Ollama/LM Studio) use its OpenAI-compatible <code>/v1</code> URL and leave the key empty.</p>
+      <p class="hint small" style="margin-top:10px">Recommended OpenRouter setup: base URL <code>https://openrouter.ai/api/v1</code>, model <code>deepseek/deepseek-v4.1-flash-1214</code>, reasoning effort <code>low</code>. DeepSeek 1214 accepts image input, so it can also handle Photo lab label suggestions. For a local server (Ollama/LM Studio) use its OpenAI-compatible <code>/v1</code> URL and leave the key empty.</p>
     </section>
 
     <section class="panel">
@@ -1420,6 +1435,14 @@ function renderSettings(main) {
         <button class="btn btn-secondary" type="button" data-action="export-data">Export JSON</button>
         <label class="btn btn-secondary file-btn">Import JSON<input id="import-file" type="file" accept="application/json,.json"></label>
         <button class="btn btn-danger btn-small" type="button" data-action="reset-app">Reset all data</button>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Install app</h2>
+      <p class="hint">${installed ? 'IvritCards is already running as an installed app.' : 'Install IvritCards on your phone home screen for a full-screen offline app. On iPhone use Safari’s Share menu; on Android use Chrome’s menu.'}</p>
+      <div class="row wrap">
+        <button class="btn btn-secondary" type="button" data-action="show-install-help">📲 ${installed ? 'Installation info' : 'Install app / show instructions'}</button>
       </div>
     </section>
 
@@ -1434,7 +1457,9 @@ function renderSettings(main) {
 function saveSettingsForm(form) {
   const fd = new FormData(form);
   state.settings.aiBaseUrl = String(fd.get('aiBaseUrl') || '').trim() || 'https://openrouter.ai/api/v1';
-  state.settings.aiModel = String(fd.get('aiModel') || '').trim() || 'openai/gpt-4o-mini';
+  state.settings.aiModel = String(fd.get('aiModel') || '').trim() || D.DEFAULT_SETTINGS.aiModel;
+  const effortRaw = String(fd.get('aiReasoningEffort') || 'low');
+  state.settings.aiReasoningEffort = effortRaw === 'default' ? '' : effortRaw;
   state.settings.aiKey = String(fd.get('aiKey') || '').trim();
   state.settings.autoImages = fd.get('autoImages') === 'on';
   save();
@@ -1503,6 +1528,117 @@ function restoreInputFocus(id) {
   if (!el) return;
   el.focus();
   try { const len = el.value?.length || 0; el.setSelectionRange(len, len); } catch {}
+}
+
+function isStandalone() {
+  return Boolean(window.matchMedia?.('(display-mode: standalone)')?.matches || window.navigator.standalone === true);
+}
+
+function updateInstallButton() {
+  const btn = document.getElementById('install-btn');
+  if (!btn) return;
+  if (isStandalone()) {
+    btn.textContent = '✓ Installed';
+    btn.disabled = true;
+    btn.setAttribute('aria-label', 'IvritCards is installed');
+  } else {
+    btn.disabled = false;
+    btn.textContent = '📲 Install';
+    btn.setAttribute('aria-label', 'Install IvritCards app');
+  }
+}
+
+function detectInstallPlatform() {
+  const ua = navigator.userAgent || '';
+  const isIOS = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isAndroid = /android/i.test(ua);
+  const isFirefox = /firefox|fxios/i.test(ua);
+  return { isIOS, isAndroid, isFirefox };
+}
+
+function openInstallModal() {
+  const modal = $installModal();
+  if (!modal) return;
+  const platform = detectInstallPlatform();
+  let steps;
+  let intro;
+  if (isStandalone()) {
+    intro = 'IvritCards is already running as an installed app.';
+    steps = '<p class="hint">Nothing else to do — your words and media stay on this phone.</p>';
+  } else if (platform.isIOS) {
+    intro = 'Install on iPhone / iPad:';
+    steps = `
+      <ol class="install-steps">
+        <li>Open this page in <strong>Safari</strong> (or use the Share menu in your current browser).</li>
+        <li>Tap the <strong>Share</strong> button (square with an arrow).</li>
+        <li>Scroll down and tap <strong>Add to Home Screen</strong>.</li>
+        <li>Tap <strong>Add</strong>. IvritCards will appear as an app icon.</li>
+      </ol>
+      <p class="hint">iOS does not show an automatic install popup; the Share menu is the official way.</p>
+    `;
+  } else if (platform.isAndroid) {
+    intro = 'Install on Android:';
+    steps = `
+      <ol class="install-steps">
+        <li>Open this page in <strong>Chrome</strong> or <strong>Edge</strong>.</li>
+        <li>Tap the <strong>⋮</strong> menu in the top-right corner.</li>
+        <li>Tap <strong>Install app</strong> (or <strong>Add to Home screen</strong>).</li>
+        <li>Confirm <strong>Install</strong>.</li>
+      </ol>
+      <p class="hint">If the install prompt does not appear, reload the page once and check that you are on HTTPS.</p>
+    `;
+  } else if (platform.isFirefox) {
+    intro = 'Install from Firefox:';
+    steps = `
+      <p class="hint">Firefox mobile does not support full PWA installation. Open this page in Chrome or Safari to install it, or use Firefox’s menu → <strong>Add to Home screen</strong> if your version offers it.</p>
+    `;
+  } else {
+    intro = 'Install on desktop:';
+    steps = `
+      <ol class="install-steps">
+        <li>In <strong>Chrome</strong> or <strong>Edge</strong>, click the install icon in the address bar, or open the <strong>⋮</strong> menu.</li>
+        <li>Choose <strong>Install IvritCards</strong> / <strong>Install app</strong>.</li>
+        <li>Confirm <strong>Install</strong>.</li>
+      </ol>
+      <p class="hint">You can also use the browser menu → <strong>Add to Home screen</strong> on mobile browsers.</p>
+    `;
+  }
+  modal.innerHTML = `
+    <div class="modal-inner">
+      <div class="modal-head">
+        <h2>Install IvritCards</h2>
+        <button class="btn btn-ghost btn-icon" type="button" data-action="close-install-modal" aria-label="Close">✕</button>
+      </div>
+      <p>${esc(intro)}</p>
+      ${steps}
+      <p class="hint small" style="margin-top:10px">Current address: <code>${esc(location.origin + location.pathname)}</code>. Installation and offline mode require HTTPS; the app is available at <code>https://simcha.github.io/langorek/</code>.</p>
+      <div class="row wrap" style="margin-top:12px">
+        <button class="btn" type="button" data-action="close-install-modal">Got it</button>
+      </div>
+    </div>
+  `;
+  if (!modal.open) modal.showModal();
+}
+
+function closeInstallModal() {
+  const modal = $installModal();
+  if (modal?.open) modal.close();
+}
+
+async function handleInstallClick() {
+  if (deferredInstallPrompt) {
+    const prompt = deferredInstallPrompt;
+    deferredInstallPrompt = null;
+    try {
+      prompt.prompt();
+      const choice = await prompt.userChoice;
+      if (choice?.outcome === 'accepted') showToast('Installing IvritCards…', 'success');
+      else showToast('Install cancelled — you can use the browser menu any time.');
+    } catch {}
+    updateInstallButton();
+    return;
+  }
+  openInstallModal();
 }
 
 function bindGlobalEvents() {
@@ -1600,23 +1736,30 @@ function bindGlobalEvents() {
   }
 
   const installBtn = document.getElementById('install-btn');
-  installBtn?.addEventListener('click', async () => {
-    if (!deferredInstallPrompt) return;
-    deferredInstallPrompt.prompt();
-    try { await deferredInstallPrompt.userChoice; } catch {}
-    deferredInstallPrompt = null;
-    installBtn.hidden = true;
-  });
+  installBtn?.addEventListener('click', handleInstallClick);
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
     deferredInstallPrompt = e;
-    if (installBtn) installBtn.hidden = false;
+    updateInstallButton();
   });
   window.addEventListener('appinstalled', () => {
     deferredInstallPrompt = null;
-    if (installBtn) installBtn.hidden = true;
+    updateInstallButton();
     showToast('IvritCards installed.', 'success');
   });
+  window.matchMedia?.('(display-mode: standalone)')?.addEventListener?.('change', updateInstallButton);
+
+  const installModal = $installModal();
+  if (installModal) {
+    installModal.addEventListener('click', (e) => {
+      const actionEl = e.target.closest('[data-action]');
+      if (actionEl) {
+        handleAction(actionEl, e);
+        return;
+      }
+      if (e.target === installModal) closeInstallModal();
+    });
+  }
 
   window.addEventListener('online', updateNetworkBadge);
   window.addEventListener('offline', updateNetworkBadge);
@@ -1765,6 +1908,12 @@ function handleAction(el, event) {
     case 'close-media-modal':
       closeMediaModal();
       break;
+    case 'show-install-help':
+      openInstallModal();
+      break;
+    case 'close-install-modal':
+      closeInstallModal();
+      break;
     case 'choose-remote-image':
       chooseRemoteImage(Number(el.dataset.index));
       break;
@@ -1877,6 +2026,7 @@ async function registerServiceWorker() {
 async function init() {
   bindGlobalEvents();
   updateNetworkBadge();
+  updateInstallButton();
   await hydrateMediaUrls();
   render();
   registerServiceWorker();

@@ -1,4 +1,4 @@
-import { buildAiLessonMessages, parseAiLessonJson } from './domain.js';
+import { buildAiLessonMessages, parseAiLessonJson, REASONING_EFFORTS } from './domain.js';
 
 export class AiError extends Error {
   constructor(message, status) {
@@ -42,6 +42,9 @@ export async function callChatCompletion(settings, messages, opts = {}) {
       messages,
       temperature: opts.temperature ?? 0.3,
       max_tokens: opts.maxTokens ?? 2600,
+      ...(REASONING_EFFORTS.includes(settings.aiReasoningEffort)
+        ? { reasoning: { effort: settings.aiReasoningEffort } }
+        : {}),
     }),
     signal: opts.signal,
   });
