@@ -19,9 +19,12 @@ export const STARTER_VISUAL_HEBREW = new Set([
   'ראה', 'אהב', 'שיחק', 'עבד', 'בישל', 'קנה', 'מכר', 'פתח', 'סגר', 'נסע', 'בא', 'נתן',
   'לקח', 'צחק', 'בכה', 'צייר', 'רקד', 'שר', 'שחה', 'טס', 'זרק', 'תפס', 'הרים', 'עזר',
 ]);
+export const OLD_DEFAULT_AI_MODEL = 'openai/gpt-4o-mini';
+export const REASONING_EFFORTS = ['max', 'xhigh', 'high', 'medium', 'low', 'minimal', 'none'];
 export const DEFAULT_SETTINGS = {
   aiBaseUrl: 'https://openrouter.ai/api/v1',
-  aiModel: 'openai/gpt-4o-mini',
+  aiModel: 'deepseek/deepseek-v4.1-flash-1214',
+  aiReasoningEffort: 'low',
   aiKey: '',
   autoImages: true,
   lessonSize: 25,
@@ -37,7 +40,7 @@ export function categoryFromPos(pos) {
 
 export function defaultState() {
   return {
-    version: 1,
+    version: 2,
     wordState: {},
     wordDetails: {},
     customWords: [],
@@ -54,6 +57,19 @@ const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 export function normalizeState(raw) {
   const base = defaultState();
   if (!isObject(raw)) return base;
+  const rawVersion = Number(raw.version) || 1;
+  const rawSettings = isObject(raw.settings) ? raw.settings : {};
+  const settings = { ...DEFAULT_SETTINGS, ...rawSettings };
+  // Migrate states saved before the AI planner defaults switched to DeepSeek 1214 low.
+  if (rawVersion < 2 && rawSettings.aiModel === OLD_DEFAULT_AI_MODEL && !('aiReasoningEffort' in rawSettings)) {
+    settings.aiModel = DEFAULT_SETTINGS.aiModel;
+    settings.aiReasoningEffort = DEFAULT_SETTINGS.aiReasoningEffort;
+  }
+  if (settings.aiReasoningEffort === 'default' || settings.aiReasoningEffort === '') {
+    settings.aiReasoningEffort = '';
+  } else if (!REASONING_EFFORTS.includes(settings.aiReasoningEffort)) {
+    settings.aiReasoningEffort = DEFAULT_SETTINGS.aiReasoningEffort;
+  }
   return {
     ...base,
     ...raw,
@@ -64,8 +80,8 @@ export function normalizeState(raw) {
     lesson: isObject(raw.lesson) && Array.isArray(raw.lesson.queue) && Array.isArray(raw.lesson.wordIds)
       ? { ...raw.lesson, completed: Array.isArray(raw.lesson.completed) ? raw.lesson.completed : [], goodIds: Array.isArray(raw.lesson.goodIds) ? raw.lesson.goodIds : [] }
       : null,
-    settings: { ...DEFAULT_SETTINGS, ...(isObject(raw.settings) ? raw.settings : {}) },
-    version: 1,
+    settings,
+    version: 2,
   };
 }
 

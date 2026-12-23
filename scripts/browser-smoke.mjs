@@ -29,6 +29,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function startMockAiServer() {
   return new Promise((resolve) => {
+    let lastRequest = null;
     const server = http.createServer((req, res) => {
       res.setHeader('Access-Control-Allow-Origin', '*');
       res.setHeader('Access-Control-Allow-Headers', 'content-type, authorization');
@@ -43,6 +44,7 @@ function startMockAiServer() {
       req.on('end', () => {
         try {
           const payload = JSON.parse(body || '{}');
+          lastRequest = payload;
           const userText = payload.messages?.map((m) => (typeof m.content === 'string' ? m.content : '')).join('\n') || '';
           const ids = [...new Set([...userText.matchAll(/"id":"((?:freq|custom)-[^"]+)"/g)].map((m) => m[1]))].slice(0, 25);
           const words = ids.map((id, index) => ({
@@ -67,7 +69,7 @@ function startMockAiServer() {
         }
       });
     });
-    server.listen(0, '127.0.0.1', () => resolve({ server, port: server.address().port }));
+    server.listen(0, '127.0.0.1', () => resolve({ server, port: server.address().port, getLastRequest: () => lastRequest }));
   });
 }
 
@@ -283,12 +285,13 @@ async function main() {
     assert.match(await evaluate('document.title'), /IvritCards/);
     assert.equal(await evaluate("document.querySelector('link[rel=manifest]')?.getAttribute('href')"), './manifest.webmanifest');
     assert.equal(await evaluate("document.querySelectorAll('.tab-btn').length"), 5);
+    assert.equal(await evaluate("(()=>{ const b = document.getElementById('install-btn'); return Boolean(b && !b.hidden && b.textContent.includes('Install') && !b.disabled); })()"), true, 'install button should be visible before install');
 
     // Service worker registration and control.
     const swActive = await evaluate(`(async()=>{ if (!('serviceWorker' in navigator)) return false; const reg = await navigator.serviceWorker.ready; return Boolean(reg && reg.active); })()`);
     assert.equal(swActive, true, 'service worker should become active');
     const cacheNames = await evaluate(`caches.keys()`);
-    assert.ok(cacheNames.includes('ivritcards-shell-v2'), 'app shell cache should exist');
+    assert.ok(cacheNames.includes('ivritcards-shell-v3'), 'app shell cache should exist');
     await waitFor("!!navigator.serviceWorker.controller", 8000, 'service worker controller');
 
     // Words list: search, quick mark known, mark ignored.
@@ -398,16 +401,25 @@ async function main() {
     // Settings renders and saves; then the AI lesson planner uses the configured endpoint.
     await click('[data-nav="settings"]');
     await waitFor("Boolean(document.querySelector('#settings-form'))", 5000, 'settings form');
+    assert.equal(await evaluate("document.querySelector('#settings-form [name=\"aiModel\"]').value"), 'deepseek/deepseek-v4.1-flash-1214');
+    assert.equal(await evaluate("document.querySelector('#settings-form [name=\"aiReasoningEffort\"]').value"), 'low');
+    await click('[data-action="show-install-help"]');
+    await waitFor("document.getElementById('install-modal')?.open", 5000, 'install instructions modal');
+    assert.match(await evaluate("document.getElementById('install-modal').innerText"), /Install/i);
+    await click('[data-action="close-install-modal"]');
+    await waitFor("!document.getElementById('install-modal').open", 5000, 'install instructions modal closed');
     await setInput('#settings-form [name="aiBaseUrl"]', `http://127.0.0.1:${mockAi.port}/v1`);
-    await setInput('#settings-form [name="aiModel"]', 'mock/cheap-model');
     await setInput('#settings-form [name="aiKey"]', 'test-key');
     await evaluate("document.querySelector('#settings-form').requestSubmit()");
-    await waitFor(`(()=>{ const s = JSON.parse(localStorage.getItem('ivritcards.state.v1')); return s.settings?.aiModel === 'mock/cheap-model' && s.settings?.aiKey === 'test-key' && s.settings?.aiBaseUrl.includes('/v1'); })()`, 5000, 'settings persisted');
+    await waitFor(`(()=>{ const s = JSON.parse(localStorage.getItem('ivritcards.state.v1')); return s.settings?.aiModel === 'deepseek/deepseek-v4.1-flash-1214' && s.settings?.aiReasoningEffort === 'low' && s.settings?.aiKey === 'test-key' && s.settings?.aiBaseUrl.includes('/v1'); })()`, 5000, 'settings persisted');
 
     await click('[data-nav="study"]');
     await waitFor("Boolean(document.querySelector('[data-action=\"prepare-lesson\"]'))", 5000, 'study AI lesson button');
     await click('[data-action="prepare-lesson"]');
     await waitFor(`(()=>{ const s = JSON.parse(localStorage.getItem('ivritcards.state.v1')); return s.lesson?.usedAi === true && s.lesson?.source === 'ai' && s.lesson?.wordIds?.length === 25; })()`, 12000, 'AI lesson created');
+    const aiRequest = mockAi.getLastRequest();
+    assert.equal(aiRequest.model, 'deepseek/deepseek-v4.1-flash-1214');
+    assert.equal(aiRequest.reasoning?.effort, 'low');
     await waitFor("document.querySelector('.flashcard .card-hebrew')", 8000, 'AI lesson card');
     const aiLesson = await evaluate(`(()=>{ const s = JSON.parse(localStorage.getItem('ivritcards.state.v1')); const id = s.lesson.wordIds[0]; return { wordId: id, usedAi: s.lesson.usedAi, source: s.lesson.source, detail: s.wordDetails[id] || null }; })()`);
     assert.equal(aiLesson.usedAi, true);
@@ -444,7 +456,7 @@ async function main() {
     await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
 
     assert.deepEqual(consoleErrors, [], `unexpected runtime exceptions: ${consoleErrors.join('; ')}`);
-    console.log('Browser smoke passed: PWA shell, service worker, offline reload, 25-word local + AI lessons, lamed verb forms, custom word, change-picture proposals (4 + another 4 + emoji), photo lab + IndexedDB, settings.');
+    console.log('Browser smoke passed: PWA shell, service worker, offline reload, install button/modal, DeepSeek 1214 low AI planner, 25-word local + AI lessons, lamed verb forms, custom word, change-picture proposals (4 + another 4 + emoji), photo lab + IndexedDB, settings.');
   } finally {
     cdp?.close();
     if (chrome?.proc) {

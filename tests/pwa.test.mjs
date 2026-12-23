@@ -44,7 +44,10 @@ test('index.html has PWA hooks, mobile viewport and mobile navigation', async ()
   for (const label of ['Study', 'Words', 'Library', 'Add', 'Settings']) assert.match(html, new RegExp(label));
   assert.match(html, /id="word-modal"/);
   assert.match(html, /id="media-modal"/);
-  assert.match(html, /id="install-btn"/);
+  assert.match(html, /id="install-modal"/);
+  const installBtnTag = html.match(/<button id="install-btn"[^>]*>/)?.[0] || '';
+  assert.ok(installBtnTag.includes('Install'), 'install button should be always visible');
+  assert.ok(!installBtnTag.includes('hidden'), 'install button must not start hidden');
   assert.match(html, /id="network-badge"/);
 });
 
@@ -79,6 +82,11 @@ test('app source wires the requested features', async () => {
     'startReviewLesson',
     'requestPhotoLabelSuggestions',
     'openPicturePicker',
+    'openInstallModal',
+    'handleInstallClick',
+    'show-install-help',
+    'Add to Home Screen',
+    'aiReasoningEffort',
     'more-picture-proposals',
     'chooseRemoteImage',
     'picker-photo-input',

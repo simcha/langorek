@@ -44,7 +44,8 @@ Note that **PWA installation and camera/service-worker access on phones require 
 Open **Settings** in the app:
 
 - **Base URL**: `https://openrouter.ai/api/v1` (or another OpenAI-compatible base URL, e.g. local Ollama/LM Studio `/v1`).
-- **Model**: a cheap model, e.g. `openai/gpt-4o-mini`; use a vision-capable model if you want Photo lab label suggestions.
+- **Model**: default `deepseek/deepseek-v4.1-flash-1214` — cheap and supports text + image input.
+- **Reasoning effort**: default `low` (OpenRouter accepts `max`, `high`, `low`, `none`; `default` omits the field and lets the provider choose). DeepSeek 1214 defaults to `high` if omitted, so `low` is sent explicitly for cheap lesson planning.
 - **API key**: stored in this browser's local storage; sent only to the configured endpoint.
 - **Auto images**: toggles Openverse thumbnail lookup for cards without custom media.
 
@@ -69,8 +70,9 @@ The script syncs only the app shell files to `public`, commits and pushes; GitHu
 
 1. Serve the app over HTTPS.
 2. Open it in Chrome/Safari on the phone.
-3. Use **Install app** / **Add to Home Screen**.
-4. The service worker caches the app shell so it opens offline; words/progress live in localStorage and media in IndexedDB.
+3. Tap the always-visible **📲 Install** button in the top bar. If the browser offers a native install prompt it opens that; otherwise the app shows step-by-step instructions for iPhone Safari, Android Chrome, desktop or Firefox.
+4. You can also use the browser menu: **Install app** / **Add to Home Screen** (iOS Safari: Share → Add to Home Screen).
+5. The service worker caches the app shell so it opens offline; words/progress live in localStorage and media in IndexedDB.
 
 ## Verification
 

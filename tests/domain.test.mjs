@@ -225,7 +225,23 @@ test('state normalization, import parsing and local storage helpers', () => {
   assert.equal(normalized.wordState.a.status, 'known');
   assert.equal(normalized.settings.aiModel, 'x');
   assert.equal(normalized.settings.aiBaseUrl, D.DEFAULT_SETTINGS.aiBaseUrl);
+  assert.equal(normalized.settings.aiReasoningEffort, 'low');
   assert.equal(normalized.customWords.length, 1);
+
+  // Defaults and migration from the old GPT-4o-mini default.
+  assert.equal(D.DEFAULT_SETTINGS.aiModel, 'deepseek/deepseek-v4.1-flash-1214');
+  assert.equal(D.DEFAULT_SETTINGS.aiReasoningEffort, 'low');
+  const migrated = D.normalizeState({ version: 1, settings: { aiModel: 'openai/gpt-4o-mini', aiKey: 'k' } });
+  assert.equal(migrated.version, 2);
+  assert.equal(migrated.settings.aiModel, 'deepseek/deepseek-v4.1-flash-1214');
+  assert.equal(migrated.settings.aiReasoningEffort, 'low');
+  assert.equal(migrated.settings.aiKey, 'k');
+  const explicitV2 = D.normalizeState({ version: 2, settings: { aiModel: 'openai/gpt-4o-mini' } });
+  assert.equal(explicitV2.settings.aiModel, 'openai/gpt-4o-mini');
+  const explicitEffort = D.normalizeState({ version: 1, settings: { aiModel: 'openai/gpt-4o-mini', aiReasoningEffort: 'high' } });
+  assert.equal(explicitEffort.settings.aiModel, 'openai/gpt-4o-mini');
+  assert.equal(explicitEffort.settings.aiReasoningEffort, 'high');
+  assert.equal(D.normalizeState({ version: 2, settings: { aiReasoningEffort: 'default' } }).settings.aiReasoningEffort, '');
   assert.throws(() => D.parseImportPayload('[]'), /object/);
   const parsed = D.parseImportPayload(JSON.stringify({ state: { settings: { aiKey: 'k' } } }));
   assert.equal(parsed.settings.aiKey, 'k');
@@ -261,12 +277,19 @@ test('AI and media network helpers normalize endpoints and responses', async () 
       json: async () => ({ choices: [{ message: { content: JSON.stringify({ words: [{ id: 'freq-1', emoji: '🪑' }] }) } }] }),
     };
   };
-  const items = await AI.requestAiLessonItems({ aiBaseUrl: 'https://mock.test/v1', aiModel: 'cheap-model', aiKey: 'secret' }, [{ id: 'freq-1', hebrew: 'של', english: 'of', pos: 'preposition', category: 'other', rank: 1 }], { fetchImpl: mockFetch });
+  const items = await AI.requestAiLessonItems({ aiBaseUrl: 'https://mock.test/v1', aiModel: 'deepseek/deepseek-v4.1-flash-1214', aiKey: 'secret', aiReasoningEffort: 'low' }, [{ id: 'freq-1', hebrew: 'של', english: 'of', pos: 'preposition', category: 'other', rank: 1 }], { fetchImpl: mockFetch });
   assert.equal(items[0].id, 'freq-1');
   assert.equal(captured.url, 'https://mock.test/v1/chat/completions');
   assert.equal(captured.init.headers.Authorization, 'Bearer secret');
-  assert.equal(JSON.parse(captured.init.body).model, 'cheap-model');
+  const body = JSON.parse(captured.init.body);
+  assert.equal(body.model, 'deepseek/deepseek-v4.1-flash-1214');
+  assert.equal(body.reasoning.effort, 'low');
   assert.equal(captured.init.headers['X-Title'], undefined);
+
+  await AI.requestAiLessonItems({ aiBaseUrl: 'https://mock.test/v1', aiModel: 'cheap-model', aiKey: 'secret', aiReasoningEffort: '' }, [{ id: 'freq-1', hebrew: 'של', english: 'of', pos: 'preposition', category: 'other', rank: 1 }], { fetchImpl: mockFetch });
+  assert.equal('reasoning' in JSON.parse(captured.init.body), false, 'default effort should omit reasoning');
+  await AI.requestAiLessonItems({ aiBaseUrl: 'https://mock.test/v1', aiModel: 'cheap-model', aiKey: 'secret' }, [{ id: 'freq-1', hebrew: 'של', english: 'of', pos: 'preposition', category: 'other', rank: 1 }], { fetchImpl: mockFetch });
+  assert.equal('reasoning' in JSON.parse(captured.init.body), false, 'missing effort should omit reasoning');
 
   const url = Media.openverseSearchUrl('table');
   assert.ok(url.includes('api.openverse.org/v1/images/'));
