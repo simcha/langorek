@@ -32,6 +32,16 @@ const ui = {
     photoSuggestions: [],
     photoAiBusy: false,
   },
+  picturePicker: {
+    wordId: null,
+    query: '',
+    page: 1,
+    images: [],
+    loading: false,
+    hasMore: false,
+    error: '',
+    message: '',
+  },
   settingsMessage: '',
 };
 
@@ -42,9 +52,11 @@ const failedRemoteImages = new Set();
 let deferredInstallPrompt = null;
 let toastTimer = null;
 let prepareLessonRun = 0;
+let picturePickerRun = 0;
 
 const $main = () => document.getElementById('main');
 const $modal = () => document.getElementById('word-modal');
+const $mediaModal = () => document.getElementById('media-modal');
 
 function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -361,6 +373,7 @@ function ensureMediaUrl(blobId) {
 
 function maybeFetchRemoteImage(word) {
   if (!word || !state.settings.autoImages) return;
+  if (word.mediaPreference === 'emoji') return;
   if (pendingRemoteImages.has(word.id) || failedRemoteImages.has(word.id)) return;
   if (word.remoteImage) return;
   if (word.mediaType === 'video') return;
@@ -389,7 +402,8 @@ function maybeFetchRemoteImage(word) {
 function renderMediaForWord(word, options = {}) {
   const reveal = Boolean(options.reveal);
   const custom = mediaRecordsForWord(word.id)[0];
-  if (custom) {
+  const preference = word.mediaPreference;
+  if (custom && preference !== 'remote' && preference !== 'emoji') {
     const url = mediaUrls.get(custom.blobId);
     if (!url) {
       ensureMediaUrl(custom.blobId);
@@ -404,13 +418,24 @@ function renderMediaForWord(word, options = {}) {
     }
     return `<div class="media-frame"><img src="${esc(url)}" alt="${esc(custom.caption || word.english)}">${marker}</div>`;
   }
-  if (word.remoteImage?.url) {
+  if (preference !== 'emoji' && word.remoteImage?.url) {
     const source = word.remoteImage.source ? `<a href="${esc(word.remoteImage.source)}" target="_blank" rel="noreferrer">Openverse</a>` : 'Openverse';
     return `<div><div class="media-frame"><img src="${esc(word.remoteImage.url)}" alt="${esc(word.english)}" data-remote-image="${esc(word.remoteImage.fallbackUrl || '')}"></div><div class="media-attribution">Picture: ${source}${word.remoteImage.license ? ` · ${esc(word.remoteImage.license)}` : ''}</div></div>`;
   }
   const emoji = word.emoji || '📘';
-  if (state.settings.autoImages) maybeFetchRemoteImage(word);
+  if (preference !== 'emoji' && state.settings.autoImages) maybeFetchRemoteImage(word);
   return `<div class="media-frame emoji" aria-label="Picture hint">${esc(emoji)}</div>`;
+}
+
+function renderMediaBlock(word, options = {}) {
+  return `
+    <div class="media-block">
+      ${renderMediaForWord(word, options)}
+      <div class="media-actions">
+        <button class="btn btn-ghost btn-small" type="button" data-action="open-picture-picker" data-id="${esc(word.id)}">🖼️ Change picture</button>
+      </div>
+    </div>
+  `;
 }
 
 function renderVerbForms(word) {
@@ -469,7 +494,7 @@ function renderSession(main) {
     <div class="progress" aria-label="Lesson progress"><span style="width:${pct}%"></span></div>
 
     <article class="panel flashcard" style="margin-top:12px">
-      ${renderMediaForWord(word, { reveal: ui.reveal })}
+      ${renderMediaBlock(word, { reveal: ui.reveal })}
       <div>
         <div class="card-hebrew" lang="he" dir="rtl">${esc(word.hebrew)}</div>
         <div class="row wrap" style="justify-content:center;margin-top:6px">
@@ -902,6 +927,7 @@ async function saveMediaToWord() {
       type: add.mediaType,
       caption,
     });
+    state.wordDetails[mediaWordId] = { ...(state.wordDetails[mediaWordId] || {}), mediaPreference: 'custom' };
     save();
     add.mediaBlob = null;
     add.mediaUrl = null;
@@ -932,6 +958,7 @@ async function savePhotoLab() {
         caption,
         hotspot: { x: hotspot.x, y: hotspot.y },
       });
+      state.wordDetails[hotspot.wordId] = { ...(state.wordDetails[hotspot.wordId] || {}), mediaPreference: 'custom' };
     }
     save();
     add.photoBlob = null;
@@ -992,6 +1019,196 @@ function usePhotoSuggestion(index) {
   add.photoWordId = match.id;
   add.photoWordQuery = suggestion.hebrew;
   render();
+}
+
+// ---------- Change-picture proposals ----------
+
+function defaultPictureQuery(word) {
+  return String(word?.mediaQuery || String(word?.english || '').split(';')[0].replace(/^to\s+/i, '')).trim();
+}
+
+function closeMediaModal() {
+  picturePickerRun++;
+  ui.picturePicker.wordId = null;
+  const modal = $mediaModal();
+  if (modal?.open) modal.close();
+}
+
+function openPicturePicker(wordId) {
+  const word = getWordForDisplay(wordId);
+  if (!word) return;
+  closeModal();
+  ui.picturePicker = {
+    wordId,
+    query: defaultPictureQuery(word),
+    page: 1,
+    images: [],
+    loading: true,
+    hasMore: true,
+    error: '',
+    message: '',
+  };
+  renderPictureModal();
+  fetchPictureProposals(1);
+}
+
+function renderPictureModal() {
+  const modal = $mediaModal();
+  if (!modal) return;
+  const picker = ui.picturePicker;
+  const word = picker.wordId ? getWordForDisplay(picker.wordId) : null;
+  if (!word) {
+    if (modal.open) modal.close();
+    return;
+  }
+  const hasCustom = mediaRecordsForWord(word.id).length > 0;
+  const proposals = picker.images.map((image, index) => `
+    <button class="picture-proposal" type="button" data-action="choose-remote-image" data-index="${index}" aria-label="Use proposed picture ${index + 1}">
+      <img src="${esc(image.url)}" alt="${esc(image.title || word.english)}" loading="lazy">
+      <span class="picture-proposal-meta">${esc(image.title || 'Suggested picture')}${image.license ? ` · ${esc(image.license)}` : ''}</span>
+    </button>
+  `).join('');
+  const empty = picker.loading && !picker.images.length
+    ? '<div class="panel empty">Searching for pictures…</div>'
+    : (proposals || '<div class="panel empty">No proposals yet. Try another search term, or take/choose your own photo or short video.</div>');
+
+  modal.innerHTML = `
+    <div class="modal-inner">
+      <div class="modal-head">
+        <h2>Change picture</h2>
+        <button class="btn btn-ghost btn-icon" type="button" data-action="close-media-modal" aria-label="Close">✕</button>
+      </div>
+      <div class="row wrap" style="margin-bottom:10px">
+        <span class="word-hebrew" lang="he" dir="rtl">${esc(word.hebrew)}</span>
+        <span class="word-english">${esc(word.english)}</span>
+      </div>
+      <form id="picture-search-form" class="row" style="margin-bottom:10px">
+        <input id="picture-query" class="input grow" type="search" value="${esc(picker.query)}" placeholder="Search pictures (e.g. table, door, kitchen)" autocomplete="off">
+        <button class="btn btn-secondary" type="submit">Search</button>
+      </form>
+      <p class="hint">Tap one of the 4 proposed pictures to use it. Ask for another 4, or take/choose your own photo or short video.</p>
+      <div class="picture-grid">${empty}</div>
+      ${picker.error ? `<p class="hint" style="color:var(--danger);margin-top:8px">${esc(picker.error)}</p>` : ''}
+      ${picker.message ? `<p class="hint" style="margin-top:8px">${esc(picker.message)}</p>` : ''}
+      <div class="row wrap" style="margin-top:12px">
+        <button class="btn btn-secondary" type="button" data-action="more-picture-proposals" ${picker.loading || !picker.hasMore ? 'disabled' : ''}>${picker.loading ? 'Looking…' : 'Another 4'}</button>
+        <label class="btn btn-secondary btn-small file-btn">📷 Take photo<input id="picker-photo-input" type="file" accept="image/*" capture="environment"></label>
+        <label class="btn btn-secondary btn-small file-btn">🖼️ Photo from gallery<input id="picker-gallery-input" type="file" accept="image/*"></label>
+        <label class="btn btn-secondary btn-small file-btn">🎥 Short video<input id="picker-video-input" type="file" accept="video/*" capture="environment"></label>
+        <label class="btn btn-secondary btn-small file-btn">🎞️ Video from gallery<input id="picker-video-gallery-input" type="file" accept="video/*"></label>
+        <button class="btn btn-ghost btn-small" type="button" data-action="use-emoji-picture">Use emoji</button>
+        ${hasCustom ? '<button class="btn btn-ghost btn-small" type="button" data-action="use-custom-media">Use my media</button>' : ''}
+      </div>
+      <p class="hint small" style="margin-top:10px">Proposed pictures come from Openverse; tap one to use its thumbnail. Photos and videos you take stay on this phone.</p>
+      <div class="row wrap" style="margin-top:8px">
+        <button class="btn btn-ghost btn-small" type="button" data-action="close-media-modal">Close</button>
+      </div>
+    </div>
+  `;
+  if (!modal.open) modal.showModal();
+}
+
+async function fetchPictureProposals(page) {
+  const picker = ui.picturePicker;
+  if (!picker.wordId) return;
+  if (!picker.query) {
+    picker.loading = false;
+    picker.images = [];
+    picker.hasMore = false;
+    picker.error = 'Enter a search term first.';
+    renderPictureModal();
+    return;
+  }
+  const run = ++picturePickerRun;
+  picker.loading = true;
+  picker.error = '';
+  picker.message = '';
+  renderPictureModal();
+  try {
+    const result = await Media.searchOpenverseImages(picker.query, { page, limit: 4 });
+    if (run !== picturePickerRun) return;
+    picker.loading = false;
+    if (result.images.length) {
+      picker.page = page;
+      picker.images = result.images;
+      picker.hasMore = Boolean(result.hasMore);
+      if (result.images.length < 4) picker.message = 'Those are all the proposals for this search. Try another search term or use your own photo/video.';
+    } else if (page > 1) {
+      picker.hasMore = false;
+      picker.message = 'No more pictures for this search. Try another search term or take your own photo/video.';
+    } else {
+      picker.page = 1;
+      picker.images = [];
+      picker.hasMore = false;
+      picker.message = 'No pictures found. Try another search term or take your own photo/video.';
+    }
+  } catch (error) {
+    if (run !== picturePickerRun) return;
+    picker.loading = false;
+    picker.error = error?.message || String(error);
+  } finally {
+    if (run === picturePickerRun) renderPictureModal();
+  }
+}
+
+function chooseRemoteImage(index) {
+  const picker = ui.picturePicker;
+  const image = picker.images[index];
+  const wordId = picker.wordId;
+  if (!image || !wordId) return;
+  state.wordDetails[wordId] = {
+    ...(state.wordDetails[wordId] || {}),
+    remoteImage: { ...image, query: picker.query, fetchedAt: Date.now() },
+    mediaPreference: 'remote',
+  };
+  save();
+  closeMediaModal();
+  render();
+  showToast('Picture changed.', 'success');
+}
+
+function useEmojiPicture() {
+  const wordId = ui.picturePicker.wordId;
+  if (!wordId) return;
+  state.wordDetails[wordId] = { ...(state.wordDetails[wordId] || {}), mediaPreference: 'emoji' };
+  save();
+  closeMediaModal();
+  render();
+  showToast('Using emoji hint instead.', 'success');
+}
+
+function useCustomMedia() {
+  const wordId = ui.picturePicker.wordId;
+  if (!wordId) return;
+  state.wordDetails[wordId] = { ...(state.wordDetails[wordId] || {}), mediaPreference: 'custom' };
+  save();
+  closeMediaModal();
+  render();
+  showToast('Using your own media.', 'success');
+}
+
+async function handlePickerMediaFile(file) {
+  const wordId = ui.picturePicker.wordId;
+  if (!file || !wordId) return;
+  if (file.size > 120 * 1024 * 1024) {
+    showToast('That media file is over 120 MB. Choose a shorter clip or smaller photo.', 'error');
+    return;
+  }
+  try {
+    const blobId = `blob-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    await Store.putMediaBlob(blobId, file);
+    const url = URL.createObjectURL(file);
+    mediaUrls.set(blobId, url);
+    const type = file.type.startsWith('video/') ? 'video' : 'image';
+    D.addMediaRecord(state, { wordId, blobId, type, caption: '' });
+    state.wordDetails[wordId] = { ...(state.wordDetails[wordId] || {}), mediaPreference: 'custom' };
+    save();
+    closeMediaModal();
+    render();
+    showToast(type === 'video' ? 'Video attached.' : 'Photo attached.', 'success');
+  } catch (error) {
+    showToast(`Could not save media: ${error?.message || error}`, 'error');
+  }
 }
 
 // ---------- Word detail/edit modal ----------
@@ -1065,6 +1282,7 @@ function openWordModal(id) {
         <div class="span-2 row wrap">
           <button class="btn" type="submit">Save details</button>
           <button class="btn btn-secondary" type="button" data-action="study-word" data-id="${esc(id)}">Study now</button>
+          <button class="btn btn-secondary" type="button" data-action="open-picture-picker" data-id="${esc(id)}">Change picture</button>
           ${word.custom ? `<button class="btn btn-danger btn-small" type="button" data-action="delete-custom" data-id="${esc(id)}">Delete custom word</button>` : ''}
         </div>
       </form>
@@ -1349,6 +1567,38 @@ function bindGlobalEvents() {
     if (e.target === modal) closeModal();
   });
 
+  const mediaModal = $mediaModal();
+  if (mediaModal) {
+    mediaModal.addEventListener('click', (e) => {
+      const actionEl = e.target.closest('[data-action]');
+      if (actionEl) handleAction(actionEl, e);
+    });
+    mediaModal.addEventListener('submit', (e) => {
+      if (e.target.id === 'picture-search-form') {
+        e.preventDefault();
+        const query = document.getElementById('picture-query')?.value.trim() || '';
+        ui.picturePicker.query = query;
+        ui.picturePicker.images = [];
+        ui.picturePicker.page = 1;
+        fetchPictureProposals(1);
+      }
+    });
+    mediaModal.addEventListener('change', (e) => {
+      if (['picker-photo-input', 'picker-gallery-input', 'picker-video-input', 'picker-video-gallery-input'].includes(e.target.id)) {
+        handlePickerMediaFile(e.target.files?.[0]);
+      }
+    });
+    mediaModal.addEventListener('click', (e) => {
+      if (e.target === mediaModal) closeMediaModal();
+    });
+    mediaModal.addEventListener('close', () => {
+      if (!mediaModal.open) {
+        picturePickerRun++;
+        ui.picturePicker.wordId = null;
+      }
+    });
+  }
+
   const installBtn = document.getElementById('install-btn');
   installBtn?.addEventListener('click', async () => {
     if (!deferredInstallPrompt) return;
@@ -1508,6 +1758,24 @@ function handleAction(el, event) {
       break;
     case 'close-modal':
       closeModal();
+      break;
+    case 'open-picture-picker':
+      openPicturePicker(id);
+      break;
+    case 'close-media-modal':
+      closeMediaModal();
+      break;
+    case 'choose-remote-image':
+      chooseRemoteImage(Number(el.dataset.index));
+      break;
+    case 'more-picture-proposals':
+      if (!ui.picturePicker.loading && ui.picturePicker.hasMore) fetchPictureProposals(ui.picturePicker.page + 1);
+      break;
+    case 'use-emoji-picture':
+      useEmojiPicture();
+      break;
+    case 'use-custom-media':
+      useCustomMedia();
       break;
     case 'delete-custom':
       deleteCustomWord(id);

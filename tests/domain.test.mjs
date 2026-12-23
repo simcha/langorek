@@ -281,4 +281,39 @@ test('AI and media network helpers normalize endpoints and responses', async () 
   assert.equal(Media.pickOpenverseImage({ results: [] }), null);
   const searched = await Media.searchOpenverseImage('door', { fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ results: [{ thumbnail: 't', url: 'u', width: 10, height: 10 }] }) }) });
   assert.equal(searched.url, 't');
+
+  // Multiple proposals: page-aware URL, dedupe, limit 4 and "another 4" page.
+  const pageUrl = new URL(Media.openverseSearchUrl('door', { page: 2, pageSize: 4 }));
+  assert.equal(pageUrl.searchParams.get('page'), '2');
+  assert.equal(pageUrl.searchParams.get('page_size'), '4');
+  const many = Media.pickOpenverseImages({ results: [
+    { id: 'a', thumbnail: 'ta', url: 'ua', title: 'A' },
+    { id: 'a', thumbnail: 'dup', url: 'udup', title: 'dup' },
+    { id: 'b', thumbnail: 'tb', url: 'ub', title: 'B' },
+    { id: 'c', thumbnail: 'tc', url: 'uc', title: 'C' },
+    { id: 'd', thumbnail: 'td', url: 'ud', title: 'D' },
+    { id: 'e', thumbnail: 'te', url: 'ue', title: 'E' },
+  ] }, 4);
+  assert.equal(many.length, 4);
+  assert.deepEqual(many.map((x) => x.title), ['A', 'B', 'C', 'D']);
+  let requestedUrl = '';
+  const multi = await Media.searchOpenverseImages('door', {
+    page: 2,
+    limit: 4,
+    fetchImpl: async (url) => {
+      requestedUrl = url;
+      return { ok: true, status: 200, json: async () => ({ results: [
+        { id: '1', thumbnail: 't1', url: 'u1' }, { id: '2', thumbnail: 't2', url: 'u2' },
+        { id: '3', thumbnail: 't3', url: 'u3' }, { id: '4', thumbnail: 't4', url: 'u4' },
+      ] }) };
+    },
+  });
+  assert.equal(multi.images.length, 4);
+  assert.equal(multi.hasMore, true);
+  assert.equal(multi.page, 2);
+  assert.ok(requestedUrl.includes('page=2'));
+  assert.ok(requestedUrl.includes('page_size=4'));
+  const empty = await Media.searchOpenverseImages('nothing', { fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ results: [] }) }) });
+  assert.deepEqual(empty.images, []);
+  assert.equal(empty.hasMore, false);
 });

@@ -17,6 +17,7 @@ A phone-first, offline-capable Progressive Web App for learning common Hebrew wo
 - **Add photos and short videos** from your phone camera or gallery; media is stored locally in IndexedDB.
 - **Photo lab**: take or choose a photo, choose a Hebrew/English word, tap the photo to place a label marker. Label several objects on one photo; each marker is shown on that word's flashcard.
 - **Optional AI photo label suggestions** using a vision-capable model (same AI settings).
+- **Change picture** on every flashcard: open 4 proposed Openverse pictures, ask for **another 4**, choose one, switch to emoji, or take/choose your own photo or short video directly from the picker.
 - **Small pictures via Openverse** (optional, network): when a word has no custom media and auto-images is enabled, a small thumbnail is fetched and cached as its remote URL.
 - **Export/import JSON** for text data and progress. Binary media stays in the browser's IndexedDB on that device.
 
@@ -113,3 +114,5 @@ scripts/browser-smoke.mjs headless Chromium end-to-end check
 ## Attribution
 
 The bundled frequency list (1000 Hebrew words with English, part of speech and CEFR-like level) is based on Lenguia's "1000 Most Common Hebrew Words" list. Emoji/visual hints and curated verb forms are local teaching aids.
+
+App icon artwork uses the Microsoft Fluent Emoji "Books" graphic (MIT License, Microsoft Corporation); the source SVG and license are in `icons/source/`.

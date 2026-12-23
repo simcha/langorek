@@ -43,6 +43,7 @@ test('index.html has PWA hooks, mobile viewport and mobile navigation', async ()
   assert.match(html, /<script type="module" src="\.\/js\/app\.js"><\/script>/);
   for (const label of ['Study', 'Words', 'Library', 'Add', 'Settings']) assert.match(html, new RegExp(label));
   assert.match(html, /id="word-modal"/);
+  assert.match(html, /id="media-modal"/);
   assert.match(html, /id="install-btn"/);
   assert.match(html, /id="network-badge"/);
 });
@@ -77,6 +78,13 @@ test('app source wires the requested features', async () => {
     'mark-known',
     'startReviewLesson',
     'requestPhotoLabelSuggestions',
+    'openPicturePicker',
+    'more-picture-proposals',
+    'chooseRemoteImage',
+    'picker-photo-input',
+    'picker-video-input',
+    'use-emoji-picture',
+    'mediaPreference',
     'saveMediaToWord',
     'savePhotoLab',
     'serviceWorker.register',

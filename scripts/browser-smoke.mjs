@@ -177,6 +177,8 @@ async function main() {
   let chrome;
   let cdp;
   const consoleErrors = [];
+  const openverseRequests = [];
+  const tinyPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2nH0AAAAASUVORK5CYII=';
   try {
     chrome = await launchChrome(chromePath, userDir);
     const target = await findPageTarget(chrome.port);
@@ -192,6 +194,51 @@ async function main() {
     });
     cdp.on('Page.javascriptDialogOpening', () => {
       cdp.send('Page.handleJavaScriptDialog', { accept: true }).catch(() => {});
+    });
+    await cdp.send('Fetch.enable', { patterns: [{ urlPattern: 'https://api.openverse.org/*', requestStage: 'Request' }] });
+    cdp.on('Fetch.requestPaused', (params) => {
+      (async () => {
+        try {
+          if (params.request.method === 'OPTIONS') {
+            await cdp.send('Fetch.fulfillRequest', {
+              requestId: params.requestId,
+              responseCode: 204,
+              responseHeaders: [
+                { name: 'Access-Control-Allow-Origin', value: '*' },
+                { name: 'Access-Control-Allow-Headers', value: 'accept, content-type' },
+                { name: 'Access-Control-Allow-Methods', value: 'GET, OPTIONS' },
+              ],
+            });
+            return;
+          }
+          const url = new URL(params.request.url);
+          const q = url.searchParams.get('q') || '';
+          const page = Number(url.searchParams.get('page') || '1');
+          openverseRequests.push({ q, page });
+          const results = Array.from({ length: 4 }, (_, i) => ({
+            id: `${q}-${page}-${i}`,
+            title: `${q} page ${page} #${i + 1}`,
+            thumbnail: tinyPng,
+            url: tinyPng,
+            width: 400,
+            height: 300,
+            license: 'cc0',
+            creator: 'test',
+            foreign_landing_url: `https://example.test/${encodeURIComponent(q)}/${page}/${i}`,
+          }));
+          await cdp.send('Fetch.fulfillRequest', {
+            requestId: params.requestId,
+            responseCode: 200,
+            responseHeaders: [
+              { name: 'Content-Type', value: 'application/json' },
+              { name: 'Access-Control-Allow-Origin', value: '*' },
+            ],
+            body: Buffer.from(JSON.stringify({ results })).toString('base64'),
+          });
+        } catch {
+          try { await cdp.send('Fetch.continueRequest', { requestId: params.requestId }); } catch {}
+        }
+      })();
     });
 
     const evaluate = async (expression) => {
@@ -241,7 +288,7 @@ async function main() {
     const swActive = await evaluate(`(async()=>{ if (!('serviceWorker' in navigator)) return false; const reg = await navigator.serviceWorker.ready; return Boolean(reg && reg.active); })()`);
     assert.equal(swActive, true, 'service worker should become active');
     const cacheNames = await evaluate(`caches.keys()`);
-    assert.ok(cacheNames.includes('ivritcards-shell-v1'), 'app shell cache should exist');
+    assert.ok(cacheNames.includes('ivritcards-shell-v2'), 'app shell cache should exist');
     await waitFor("!!navigator.serviceWorker.controller", 8000, 'service worker controller');
 
     // Words list: search, quick mark known, mark ignored.
@@ -362,7 +409,7 @@ async function main() {
     await click('[data-action="prepare-lesson"]');
     await waitFor(`(()=>{ const s = JSON.parse(localStorage.getItem('ivritcards.state.v1')); return s.lesson?.usedAi === true && s.lesson?.source === 'ai' && s.lesson?.wordIds?.length === 25; })()`, 12000, 'AI lesson created');
     await waitFor("document.querySelector('.flashcard .card-hebrew')", 8000, 'AI lesson card');
-    const aiLesson = await evaluate(`(()=>{ const s = JSON.parse(localStorage.getItem('ivritcards.state.v1')); const id = s.lesson.wordIds[0]; return { usedAi: s.lesson.usedAi, source: s.lesson.source, detail: s.wordDetails[id] || null }; })()`);
+    const aiLesson = await evaluate(`(()=>{ const s = JSON.parse(localStorage.getItem('ivritcards.state.v1')); const id = s.lesson.wordIds[0]; return { wordId: id, usedAi: s.lesson.usedAi, source: s.lesson.source, detail: s.wordDetails[id] || null }; })()`);
     assert.equal(aiLesson.usedAi, true);
     assert.equal(aiLesson.source, 'ai');
     assert.match(aiLesson.detail.transliteration, /^test-\d+$/);
@@ -370,6 +417,23 @@ async function main() {
     await click('[data-action="reveal"]');
     await waitFor("Boolean(document.querySelector('.card-answer'))", 5000, 'AI lesson answer');
     assert.ok((await evaluate("document.querySelector('.flashcard').innerText")).includes(aiLesson.detail.transliteration));
+
+    // Change-picture picker: 4 proposals, another 4, choose one, then emoji fallback.
+    await click('[data-action="open-picture-picker"]');
+    await waitFor("document.getElementById('media-modal')?.open && document.querySelectorAll('#media-modal .picture-proposal').length === 4", 8000, '4 picture proposals');
+    const pickerControls = await evaluate(`(()=>{ const m = document.getElementById('media-modal'); return { photo: !!m.querySelector('#picker-photo-input'), gallery: !!m.querySelector('#picker-gallery-input'), video: !!m.querySelector('#picker-video-input'), videoGallery: !!m.querySelector('#picker-video-gallery-input'), more: !!m.querySelector('[data-action="more-picture-proposals"]') }; })()`);
+    assert.deepEqual(pickerControls, { photo: true, gallery: true, video: true, videoGallery: true, more: true });
+    await click('[data-action="more-picture-proposals"]');
+    await waitFor("document.querySelectorAll('#media-modal .picture-proposal').length === 4 && [...document.querySelectorAll('#media-modal .picture-proposal')].some(x => x.textContent.includes('page 2'))", 8000, 'another 4 proposals');
+    assert.ok(openverseRequests.some((r) => r.page === 2), 'another 4 should request page 2');
+    await click('#media-modal .picture-proposal');
+    await waitFor(`(()=>{ const s = JSON.parse(localStorage.getItem('ivritcards.state.v1')); const d = s.wordDetails[${JSON.stringify(aiLesson.wordId)}]; return d?.mediaPreference === 'remote' && Boolean(d?.remoteImage?.query); })()`, 5000, 'remote picture chosen');
+    await waitFor("!document.getElementById('media-modal').open", 5000, 'media modal closed after choosing picture');
+    await click('[data-action="open-picture-picker"]');
+    await waitFor("document.getElementById('media-modal')?.open && document.querySelectorAll('#media-modal .picture-proposal').length === 4", 8000, 'picture picker reopened');
+    await click('[data-action="use-emoji-picture"]');
+    await waitFor(`(()=>{ const s = JSON.parse(localStorage.getItem('ivritcards.state.v1')); return s.wordDetails[${JSON.stringify(aiLesson.wordId)}]?.mediaPreference === 'emoji'; })()`, 5000, 'emoji picture preference');
+    await waitFor("!document.getElementById('media-modal').open", 5000, 'media modal closed after emoji');
     await click('[data-action="exit-session"]');
 
     // PWA offline reload: service worker should serve the app shell.
@@ -380,7 +444,7 @@ async function main() {
     await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
 
     assert.deepEqual(consoleErrors, [], `unexpected runtime exceptions: ${consoleErrors.join('; ')}`);
-    console.log('Browser smoke passed: PWA shell, service worker, offline reload, 25-word local + AI lessons, lamed verb forms, custom word, photo lab + IndexedDB, settings.');
+    console.log('Browser smoke passed: PWA shell, service worker, offline reload, 25-word local + AI lessons, lamed verb forms, custom word, change-picture proposals (4 + another 4 + emoji), photo lab + IndexedDB, settings.');
   } finally {
     cdp?.close();
     if (chrome?.proc) {
