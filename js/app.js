@@ -37,6 +37,7 @@ const ui = {
     query: '',
     page: 1,
     images: [],
+    allImages: [],
     loading: false,
     hasMore: false,
     error: '',
@@ -384,7 +385,7 @@ function maybeFetchRemoteImage(word) {
     return;
   }
   pendingRemoteImages.add(word.id);
-  Media.searchOpenverseImage(query)
+  Media.searchCommonsImage(query)
     .then((image) => {
       if (image) {
         state.wordDetails[word.id] = { ...(state.wordDetails[word.id] || {}), remoteImage: { ...image, query, fetchedAt: Date.now() } };
@@ -420,7 +421,7 @@ function renderMediaForWord(word, options = {}) {
     return `<div class="media-frame"><img src="${esc(url)}" alt="${esc(custom.caption || word.english)}">${marker}</div>`;
   }
   if (preference !== 'emoji' && word.remoteImage?.url) {
-    const source = word.remoteImage.source ? `<a href="${esc(word.remoteImage.source)}" target="_blank" rel="noreferrer">Openverse</a>` : 'Openverse';
+    const source = word.remoteImage.source ? `<a href="${esc(word.remoteImage.source)}" target="_blank" rel="noreferrer">Wikimedia Commons</a>` : 'Wikimedia Commons';
     return `<div><div class="media-frame"><img src="${esc(word.remoteImage.url)}" alt="${esc(word.english)}" data-remote-image="${esc(word.remoteImage.fallbackUrl || '')}"></div><div class="media-attribution">Picture: ${source}${word.remoteImage.license ? ` · ${esc(word.remoteImage.license)}` : ''}</div></div>`;
   }
   const emoji = word.emoji || '📘';
@@ -533,7 +534,7 @@ function renderSession(main) {
     </div>
   `;
 
-  // Fallback if an Openverse thumbnail fails to load.
+  // Fallback if a Wikimedia Commons thumbnail fails to load.
   const remoteImg = main.querySelector('img[data-remote-image]');
   if (remoteImg) {
     remoteImg.addEventListener('error', () => {
@@ -1044,8 +1045,9 @@ function openPicturePicker(wordId) {
     query: defaultPictureQuery(word),
     page: 1,
     images: [],
+    allImages: [],
     loading: true,
-    hasMore: true,
+    hasMore: false,
     error: '',
     message: '',
   };
@@ -1100,7 +1102,7 @@ function renderPictureModal() {
         <button class="btn btn-ghost btn-small" type="button" data-action="use-emoji-picture">Use emoji</button>
         ${hasCustom ? '<button class="btn btn-ghost btn-small" type="button" data-action="use-custom-media">Use my media</button>' : ''}
       </div>
-      <p class="hint small" style="margin-top:10px">Proposed pictures come from Openverse; tap one to use its thumbnail. Photos and videos you take stay on this phone.</p>
+      <p class="hint small" style="margin-top:10px">Proposed pictures come from Wikimedia Commons; tap one to use its thumbnail. Photos and videos you take stay on this phone.</p>
       <div class="row wrap" style="margin-top:8px">
         <button class="btn btn-ghost btn-small" type="button" data-action="close-media-modal">Close</button>
       </div>
@@ -1115,33 +1117,47 @@ async function fetchPictureProposals(page) {
   if (!picker.query) {
     picker.loading = false;
     picker.images = [];
+    picker.allImages = [];
     picker.hasMore = false;
     picker.error = 'Enter a search term first.';
     renderPictureModal();
+    return;
+  }
+  // "Another 4" reuses the first fetch of up to 12 proposals, avoiding extra API calls.
+  if (page > 1) {
+    const start = (page - 1) * 4;
+    const images = picker.allImages.slice(start, start + 4);
+    if (images.length) {
+      picker.page = page;
+      picker.images = images;
+      picker.hasMore = start + 4 < picker.allImages.length;
+      picker.message = '';
+      renderPictureModal();
+    } else {
+      picker.hasMore = false;
+      picker.message = 'Those are all the proposals for this search. Try another search term or take your own photo/video.';
+      renderPictureModal();
+    }
     return;
   }
   const run = ++picturePickerRun;
   picker.loading = true;
   picker.error = '';
   picker.message = '';
+  picker.allImages = [];
   renderPictureModal();
   try {
-    const result = await Media.searchOpenverseImages(picker.query, { page, limit: 4 });
+    const result = await Media.searchCommonsImages(picker.query, { limit: 12 });
     if (run !== picturePickerRun) return;
     picker.loading = false;
-    if (result.images.length) {
-      picker.page = page;
-      picker.images = result.images;
-      picker.hasMore = Boolean(result.hasMore);
-      if (result.images.length < 4) picker.message = 'Those are all the proposals for this search. Try another search term or use your own photo/video.';
-    } else if (page > 1) {
-      picker.hasMore = false;
-      picker.message = 'No more pictures for this search. Try another search term or take your own photo/video.';
-    } else {
-      picker.page = 1;
-      picker.images = [];
-      picker.hasMore = false;
+    picker.allImages = result.images;
+    picker.page = 1;
+    picker.images = result.images.slice(0, 4);
+    picker.hasMore = result.images.length > 4;
+    if (!result.images.length) {
       picker.message = 'No pictures found. Try another search term or take your own photo/video.';
+    } else if (result.images.length < 4) {
+      picker.message = 'Those are all the proposals for this search. Try another search term or use your own photo/video.';
     }
   } catch (error) {
     if (run !== picturePickerRun) return;
@@ -1419,7 +1435,7 @@ function renderSettings(main) {
         <label class="field span-2">API key
           <input name="aiKey" type="password" value="${esc(s.aiKey || '')}" placeholder="sk-or-…" autocomplete="off">
         </label>
-        <label class="checkbox-row span-2"><input type="checkbox" name="autoImages" ${s.autoImages ? 'checked' : ''}> Automatically fetch a small picture from Openverse when a word has no custom media (needs network)</label>
+        <label class="checkbox-row span-2"><input type="checkbox" name="autoImages" ${s.autoImages ? 'checked' : ''}> Automatically fetch a small picture from Wikimedia Commons when a word has no custom media (needs network)</label>
         <div class="span-2 row wrap">
           <button class="btn" type="submit">Save settings</button>
           <span class="pill ${aiReady ? 'pill-known' : ''}">${aiReady ? 'AI planner ready' : 'Local planner only'}</span>
@@ -1449,7 +1465,7 @@ function renderSettings(main) {
     <section class="panel">
       <h2>About</h2>
       <p class="hint">IvritCards is an offline-capable PWA. Add it to your phone home screen from your browser menu (“Install app” / “Add to Home Screen”). On phones, service worker installation and camera access require HTTPS (or localhost), so deploy the static files to any HTTPS static host or use an HTTPS tunnel for testing.</p>
-      <p class="hint small">Frequency list: top 1000 Hebrew words with English + part of speech. Photos in cards: your own media or optional Openverse thumbnails.</p>
+      <p class="hint small">Frequency list: top 1000 Hebrew words with English + part of speech. Photos in cards: your own media or optional Wikimedia Commons thumbnails.</p>
     </section>
   `;
 }

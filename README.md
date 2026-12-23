@@ -17,8 +17,8 @@ A phone-first, offline-capable Progressive Web App for learning common Hebrew wo
 - **Add photos and short videos** from your phone camera or gallery; media is stored locally in IndexedDB.
 - **Photo lab**: take or choose a photo, choose a Hebrew/English word, tap the photo to place a label marker. Label several objects on one photo; each marker is shown on that word's flashcard.
 - **Optional AI photo label suggestions** using a vision-capable model (same AI settings).
-- **Change picture** on every flashcard: open 4 proposed Openverse pictures, ask for **another 4**, choose one, switch to emoji, or take/choose your own photo or short video directly from the picker.
-- **Small pictures via Openverse** (optional, network): when a word has no custom media and auto-images is enabled, a small thumbnail is fetched and cached as its remote URL.
+- **Change picture** on every flashcard: open 4 proposed Wikimedia Commons pictures, ask for **another 4**, choose one, switch to emoji, or take/choose your own photo or short video directly from the picker.
+- **Small pictures via Wikimedia Commons** (optional, network): when a word has no custom media and auto-images is enabled, a small thumbnail is fetched and cached as its remote URL. (Openverse anonymous search is now limited to ~10 searches/day per IP, so Wikimedia Commons is the keyless default.)
 - **Export/import JSON** for text data and progress. Binary media stays in the browser's IndexedDB on that device.
 
 ## Quick start
@@ -47,7 +47,7 @@ Open **Settings** in the app:
 - **Model**: default `deepseek/deepseek-v4.1-flash-1214` — cheap and supports text + image input.
 - **Reasoning effort**: default `low` (OpenRouter accepts `max`, `high`, `low`, `none`; `default` omits the field and lets the provider choose). DeepSeek 1214 defaults to `high` if omitted, so `low` is sent explicitly for cheap lesson planning.
 - **API key**: stored in this browser's local storage; sent only to the configured endpoint.
-- **Auto images**: toggles Openverse thumbnail lookup for cards without custom media.
+- **Auto images**: toggles Wikimedia Commons thumbnail lookup for cards without custom media.
 
 The default OpenRouter URL with no API key uses the local lesson picker — nothing is sent over the network.
 
@@ -102,7 +102,7 @@ js/app.js                 UI, rendering and interactions
 js/domain.js              pure lesson/progress/media logic
 js/store.js               localStorage state + IndexedDB media blobs
 js/ai.js                  OpenAI-compatible lesson + vision label calls
-js/media.js               Openverse thumbnail lookup + file helpers
+js/media.js               Wikimedia Commons thumbnail lookup + file helpers
 js/visuals.js             emoji hints + curated lamed verb forms
 js/frequency-data.js      bundled top-1000 Hebrew frequency list
 icons/                    generated PWA icons

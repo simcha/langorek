@@ -291,52 +291,53 @@ test('AI and media network helpers normalize endpoints and responses', async () 
   await AI.requestAiLessonItems({ aiBaseUrl: 'https://mock.test/v1', aiModel: 'cheap-model', aiKey: 'secret' }, [{ id: 'freq-1', hebrew: 'של', english: 'of', pos: 'preposition', category: 'other', rank: 1 }], { fetchImpl: mockFetch });
   assert.equal('reasoning' in JSON.parse(captured.init.body), false, 'missing effort should omit reasoning');
 
-  const url = Media.openverseSearchUrl('table');
-  assert.ok(url.includes('api.openverse.org/v1/images/'));
-  assert.ok(url.includes('q=table'));
-  const picked = Media.pickOpenverseImage({ results: [
-    { thumbnail: 'thumb1', url: 'full1', title: 'wide', width: 1000, height: 300, license: 'by', creator: 'A' },
-    { thumbnail: 'thumb2', url: 'full2', title: 'table', width: 800, height: 600, license: 'cc0', creator: 'B' },
-  ] });
-  assert.equal(picked.url, 'thumb2');
-  assert.equal(picked.fallbackUrl, 'full2');
-  assert.equal(picked.license, 'cc0');
-  assert.equal(Media.pickOpenverseImage({ results: [] }), null);
-  const searched = await Media.searchOpenverseImage('door', { fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ results: [{ thumbnail: 't', url: 'u', width: 10, height: 10 }] }) }) });
-  assert.equal(searched.url, 't');
+  const url = new URL(Media.commonsSearchUrl('table', { limit: 12 }));
+  assert.equal(url.hostname, 'api.wikimedia.org');
+  assert.ok(url.pathname.includes('/core/v1/commons/search/page'));
+  assert.equal(url.searchParams.get('q'), 'table');
+  assert.equal(url.searchParams.get('limit'), '12');
+  assert.equal(Media.upgradeCommonsThumbUrl('//thumb.wikimedia.org/wikipedia/commons/thumb/a/aa/60px-Foo.jpg'), 'https://thumb.wikimedia.org/wikipedia/commons/thumb/a/aa/250px-Foo.jpg');
+  assert.equal(Media.upgradeCommonsThumbUrl('https://thumb.wikimedia.org/wikipedia/commons/thumb/a/aa/250px-Foo.jpg'), 'https://thumb.wikimedia.org/wikipedia/commons/thumb/a/aa/250px-Foo.jpg');
+  assert.equal(Media.upgradeCommonsThumbUrl(''), '');
 
-  // Multiple proposals: page-aware URL, dedupe, limit 4 and "another 4" page.
-  const pageUrl = new URL(Media.openverseSearchUrl('door', { page: 2, pageSize: 4 }));
-  assert.equal(pageUrl.searchParams.get('page'), '2');
-  assert.equal(pageUrl.searchParams.get('page_size'), '4');
-  const many = Media.pickOpenverseImages({ results: [
-    { id: 'a', thumbnail: 'ta', url: 'ua', title: 'A' },
-    { id: 'a', thumbnail: 'dup', url: 'udup', title: 'dup' },
-    { id: 'b', thumbnail: 'tb', url: 'ub', title: 'B' },
-    { id: 'c', thumbnail: 'tc', url: 'uc', title: 'C' },
-    { id: 'd', thumbnail: 'td', url: 'ud', title: 'D' },
-    { id: 'e', thumbnail: 'te', url: 'ue', title: 'E' },
+  const picked = Media.pickCommonsImages({ pages: [
+    { id: 1, title: 'Table', description: 'piece of furniture', thumbnail: { mimetype: 'image/jpeg', url: 'https://thumb.example/thumb/a/60px-A.jpg' } },
+    { id: 2, title: 'No thumb' },
+    { id: 3, title: 'Audio', thumbnail: { mimetype: 'audio/ogg', url: 'https://thumb.example/thumb/a/60px-audio.ogg' } },
+    { id: 4, title: 'Door', thumbnail: { mimetype: 'image/png', url: '//thumb.example/thumb/b/60px-B.png' } },
+    { id: 5, title: 'Dup', thumbnail: { mimetype: 'image/png', url: '//thumb.example/thumb/b/60px-B.png' } },
   ] }, 4);
-  assert.equal(many.length, 4);
-  assert.deepEqual(many.map((x) => x.title), ['A', 'B', 'C', 'D']);
+  assert.equal(picked.length, 2);
+  assert.equal(picked[0].title, 'Table');
+  assert.equal(picked[0].url, 'https://thumb.example/thumb/a/250px-A.jpg');
+  assert.equal(picked[0].source, 'https://commons.wikimedia.org/wiki/Table');
+  assert.equal(picked[1].url, 'https://thumb.example/thumb/b/250px-B.png');
+  assert.equal(Media.pickCommonsImages({ pages: [] }, 4).length, 0);
+
   let requestedUrl = '';
-  const multi = await Media.searchOpenverseImages('door', {
-    page: 2,
-    limit: 4,
-    fetchImpl: async (url) => {
-      requestedUrl = url;
-      return { ok: true, status: 200, json: async () => ({ results: [
-        { id: '1', thumbnail: 't1', url: 'u1' }, { id: '2', thumbnail: 't2', url: 'u2' },
-        { id: '3', thumbnail: 't3', url: 'u3' }, { id: '4', thumbnail: 't4', url: 'u4' },
-      ] }) };
+  const mockPages = Array.from({ length: 12 }, (_, i) => ({
+    id: i + 1,
+    title: `File:Picture ${i + 1}.jpg`,
+    thumbnail: { mimetype: 'image/jpeg', url: `https://thumb.example/thumb/a/60px-P${i + 1}.jpg` },
+  }));
+  const multi = await Media.searchCommonsImages('door', {
+    limit: 12,
+    fetchImpl: async (requested) => {
+      requestedUrl = requested;
+      return { ok: true, status: 200, json: async () => ({ pages: mockPages }) };
     },
   });
-  assert.equal(multi.images.length, 4);
-  assert.equal(multi.hasMore, true);
-  assert.equal(multi.page, 2);
-  assert.ok(requestedUrl.includes('page=2'));
-  assert.ok(requestedUrl.includes('page_size=4'));
-  const empty = await Media.searchOpenverseImages('nothing', { fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ results: [] }) }) });
+  assert.equal(multi.images.length, 12);
+  assert.equal(multi.images[0].title, 'File:Picture 1.jpg');
+  assert.equal(multi.images[0].url, 'https://thumb.example/thumb/a/250px-P1.jpg');
+  assert.ok(requestedUrl.includes('q=door'));
+  assert.ok(requestedUrl.includes('limit=12'));
+
+  const one = await Media.searchCommonsImage('table', {
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ pages: [{ id: 1, title: 'Table', thumbnail: { mimetype: 'image/jpeg', url: '//thumb.example/thumb/a/60px-x.jpg' } }] }) }),
+  });
+  assert.equal(one.url, 'https://thumb.example/thumb/a/250px-x.jpg');
+  const empty = await Media.searchCommonsImages('nothing', { fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ pages: [] }) }) });
   assert.deepEqual(empty.images, []);
-  assert.equal(empty.hasMore, false);
+  await assert.rejects(() => Media.searchCommonsImages('x', { fetchImpl: async () => ({ ok: false, status: 429, json: async () => ({}) }) }), /rate-limited/);
 });
