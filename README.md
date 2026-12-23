@@ -49,6 +49,21 @@ Open **Settings** in the app:
 
 The default OpenRouter URL with no API key uses the local lesson picker — nothing is sent over the network.
 
+## Deploying to GitHub Pages
+
+Publishing uses a dedicated **`public`** branch so `main` and test branches can keep tests, scripts and docs without serving them:
+
+- `main` — development branch: app, tests, `server.mjs`, scripts, docs.
+- `public` — deployable static app shell only (`index.html`, `manifest.webmanifest`, `sw.js`, `css/`, `js/`, `icons/`, `.nojekyll`, `LICENSE`).
+
+GitHub Pages source should be **Deploy from a branch → `public` → `/ (root)`**. After changing the app on `main` and passing verification, publish with:
+
+```sh
+bash scripts/publish.sh
+```
+
+The script syncs only the app shell files to `public`, commits and pushes; GitHub Pages then redeploys automatically. The app URL is `https://<user>.github.io/langorek/`.
+
 ## Install on phone
 
 1. Serve the app over HTTPS.
@@ -91,6 +106,7 @@ icons/                    generated PWA icons
 server.mjs                tiny static dev server
 tests/                    node:test unit/static/PWA tests
 scripts/verify.sh         verification entry point
+scripts/publish.sh        sync app shell to the public Pages branch
 scripts/browser-smoke.mjs headless Chromium end-to-end check
 ```
 
