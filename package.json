@@ -1,0 +1,13 @@
+{
+  "name": "ivritcards",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Phone-friendly PWA for learning common Hebrew words with flashcards, photos and short videos.",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test tests/domain.test.mjs tests/server.test.mjs tests/pwa.test.mjs",
+    "smoke": "node scripts/browser-smoke.mjs",
+    "verify": "bash scripts/verify.sh"
+  }
+}

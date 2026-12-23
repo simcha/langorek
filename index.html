@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f766e">
+  <meta name="description" content="IvritCards — a phone-friendly PWA for learning common Hebrew words with pictures, short videos and photo labels.">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="IvritCards">
+  <title>IvritCards — Hebrew vocabulary</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="./css/styles.css">
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="brand" aria-label="IvritCards">
+        <span class="brand-hebrew" lang="he" dir="rtl">עברית</span>
+        <span class="brand-cards">Cards</span>
+      </div>
+      <div class="top-actions">
+        <span id="network-badge" class="badge offline-badge" hidden>Offline</span>
+        <button id="install-btn" class="btn btn-small btn-ghost" type="button" hidden>Install</button>
+      </div>
+    </header>
+
+    <main id="main" class="main" tabindex="-1"></main>
+
+    <nav class="tabbar" aria-label="Main navigation">
+      <button class="tab-btn" type="button" data-nav="study" aria-label="Study">
+        <span class="tab-icon" aria-hidden="true">🃏</span><span>Study</span>
+      </button>
+      <button class="tab-btn" type="button" data-nav="words" aria-label="Words">
+        <span class="tab-icon" aria-hidden="true">📚</span><span>Words</span>
+      </button>
+      <button class="tab-btn" type="button" data-nav="library" aria-label="Library">
+        <span class="tab-icon" aria-hidden="true">🗂️</span><span>Library</span>
+      </button>
+      <button class="tab-btn" type="button" data-nav="add" aria-label="Add and photo lab">
+        <span class="tab-icon" aria-hidden="true">📷</span><span>Add</span>
+      </button>
+      <button class="tab-btn" type="button" data-nav="settings" aria-label="Settings">
+        <span class="tab-icon" aria-hidden="true">⚙️</span><span>Settings</span>
+      </button>
+    </nav>
+  </div>
+
+  <dialog id="word-modal" class="modal" aria-label="Word details"></dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
